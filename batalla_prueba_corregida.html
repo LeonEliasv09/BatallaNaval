@@ -1,0 +1,1332 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Batalla Naval: Misión Coordenadas (5to Grado)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@600;800&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+      background: radial-gradient(circle at 50% 0%, #0f2942 0%, #061220 75%, #030912 100%);
+      color: #e2e8f0;
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+    .font-naval { font-family: 'Chakra Petch', sans-serif; }
+    .font-mono-coord { font-family: 'JetBrains Mono', monospace; }
+
+    /* Agua animada sutil */
+    .ocean-grid {
+      background-color: #071e36;
+      background-image: 
+        radial-gradient(rgba(56, 189, 248, 0.12) 1px, transparent 1px),
+        linear-gradient(180deg, rgba(14, 116, 144, 0.15) 0%, rgba(7, 30, 54, 0.4) 100%);
+      background-size: 20px 20px, 100% 100%;
+      box-shadow: inset 0 0 25px rgba(0, 0, 0, 0.7);
+    }
+
+    /* Celda individual */
+    .sea-cell {
+      border: 1px solid rgba(56, 189, 248, 0.18);
+      position: relative;
+      transition: background-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .sea-cell.radar-hover:hover {
+      background-color: rgba(56, 189, 248, 0.16);
+      box-shadow: inset 0 0 8px rgba(56, 189, 248, 0.45);
+    }
+
+    /* Cabeceras de coordenadas */
+    .coord-header {
+      background: #0c2642;
+      color: #7dd3fc;
+      border: 1px solid rgba(56, 189, 248, 0.25);
+      transition: all 0.15s ease;
+      user-select: none;
+    }
+    .coord-header.active-guide {
+      background: #0284c7 !important;
+      color: #ffffff !important;
+      box-shadow: 0 0 12px rgba(56, 189, 248, 0.8);
+      transform: scale(1.03);
+      z-index: 10;
+    }
+
+    /* Animaciones de impacto y agua */
+    @keyframes blastWave {
+      0% { transform: scale(0.3); opacity: 1; }
+      70% { transform: scale(1.4); opacity: 0.7; }
+      100% { transform: scale(1.8); opacity: 0; }
+    }
+    @keyframes splashRing {
+      0% { transform: scale(0.2); opacity: 0.95; border-width: 3px; }
+      100% { transform: scale(1.45); opacity: 0; border-width: 1px; }
+    }
+    @keyframes flickerFlame {
+      0%, 100% { transform: scale(1) rotate(-2deg); }
+      50% { transform: scale(1.12) rotate(3deg); }
+    }
+    @keyframes screenShake {
+      0%, 100% { transform: translate(0, 0); }
+      20% { transform: translate(-5px, 4px); }
+      40% { transform: translate(5px, -4px); }
+      60% { transform: translate(-4px, -3px); }
+      80% { transform: translate(4px, 3px); }
+    }
+    .shake-board { animation: screenShake 0.4s ease-in-out; }
+    .blast-ring {
+      position: absolute;
+      inset: 4px;
+      border-radius: 9999px;
+      background: radial-gradient(circle, #fef08a 0%, #f97316 55%, #dc2626 100%);
+      animation: blastWave 0.65s ease-out forwards;
+      pointer-events: none;
+      z-index: 25;
+    }
+    .splash-ring {
+      position: absolute;
+      inset: 6px;
+      border-radius: 9999px;
+      border: 2px solid #7dd3fc;
+      animation: splashRing 0.75s ease-out forwards;
+      pointer-events: none;
+      z-index: 25;
+    }
+    .flame-icon { animation: flickerFlame 0.9s infinite ease-in-out; }
+
+    /* Misil volador */
+    #missile-layer {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 9999;
+    }
+    .flying-missile {
+      position: absolute;
+      width: 28px;
+      height: 12px;
+      transform-origin: center center;
+      filter: drop-shadow(0 0 8px #f97316);
+      z-index: 10000;
+    }
+    .smoke-dot {
+      position: absolute;
+      width: 8px;
+      height: 8px;
+      border-radius: 9999px;
+      background: rgba(251, 146, 60, 0.75);
+      pointer-events: none;
+      animation: fadeSmoke 0.45s ease-out forwards;
+    }
+    @keyframes fadeSmoke {
+      0% { transform: scale(1); opacity: 0.85; }
+      100% { transform: scale(2.2); opacity: 0; }
+    }
+  </style>
+</head>
+<body class="flex flex-col justify-between selection:bg-sky-500 selection:text-white">
+
+  <!-- Capa para animación de misiles -->
+  <div id="missile-layer"></div>
+
+  <!-- Barra superior -->
+  <header class="border-b border-sky-500/20 bg-slate-950/70 backdrop-blur-md px-4 py-3 sticky top-0 z-40">
+    <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-500 to-blue-700 flex items-center justify-center shadow-lg shadow-sky-500/25 border border-sky-300/30">
+          <svg class="w-6 h-6 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="9" />
+            <circle cx="12" cy="12" r="4" />
+            <path d="M12 2v4M12 18v4M2 12h4M18 12h4" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="font-naval text-xl sm:text-2xl font-bold tracking-wider text-sky-300 uppercase leading-none">
+            Batalla Naval: Misión Coordenadas
+          </h1>
+          <p class="text-xs text-slate-400 mt-0.5">Práctica de ubicación de celdas (Columnas A–J • Filas 1–10)</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-3">
+        <span id="net-badge" class="hidden px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+          ● En línea
+        </span>
+        <button id="btn-sound" onclick="toggleSound()" class="px-3 py-1.5 rounded-lg bg-slate-800/90 hover:bg-slate-700 border border-slate-600/60 text-xs font-semibold text-slate-200 flex items-center gap-1.5 transition">
+          <span id="sound-icon">🔊</span> <span id="sound-label">Sonido ON</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- CONTENEDOR PRINCIPAL -->
+  <main class="max-w-7xl w-full mx-auto px-3 sm:px-6 py-5 flex-1 flex flex-col justify-center">
+
+    <!-- ==================== PANTALLA 1: LOBBY ==================== -->
+    <section id="screen-lobby" class="max-w-3xl mx-auto w-full">
+      <div class="bg-slate-900/85 border border-sky-500/25 rounded-2xl p-6 sm:p-8 shadow-2xl backdrop-blur-md">
+        <div class="text-center mb-6">
+          <span class="inline-block px-3 py-1 rounded-full text-xs font-bold uppercase tracking-widest bg-sky-500/15 text-sky-300 border border-sky-400/30 mb-2">
+            5to Grado • Hojas de Cálculo
+          </span>
+          <h2 class="font-naval text-2xl sm:text-3xl font-bold text-white">Centro de Comando Naval</h2>
+          <p class="text-slate-300 text-sm mt-1">Conéctate en pareja para hundir la flota enemiga escribiendo coordenadas exactas.</p>
+        </div>
+
+        <!-- Nombre del cadete -->
+        <div class="mb-6">
+          <label class="block text-xs font-bold uppercase tracking-wider text-sky-300 mb-1.5">1. Escribe tu nombre de Capitán</label>
+          <input id="player-name" type="text" maxlength="16" placeholder="Ej. Capitán Mateo"
+            class="w-full px-4 py-3 rounded-xl bg-slate-950/90 border border-sky-500/35 text-white placeholder-slate-500 focus:outline-none focus:border-sky-400 focus:ring-2 focus:ring-sky-500/30 font-semibold" />
+        </div>
+
+        <!-- Opciones multijugador -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-5">
+          <!-- Crear sala -->
+          <div class="bg-slate-950/70 border border-sky-500/25 rounded-xl p-5 flex flex-col justify-between">
+            <div>
+              <h3 class="font-naval text-lg font-bold text-sky-300 flex items-center gap-2">
+                <span>⚓</span> Crear Sala (Jugador 1)
+              </h3>
+              <p class="text-xs text-slate-400 mt-1 mb-4">Genera un código de 4 caracteres y dáselo a tu pareja de juego.</p>
+            </div>
+            <button id="btn-create-room" onclick="createRoom()"
+              class="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-sky-600 to-blue-600 hover:from-sky-500 hover:to-blue-500 text-white font-bold text-sm shadow-lg shadow-sky-600/25 transition active:scale-95">
+              Generar Código de Sala
+            </button>
+            <div id="room-created-box" class="hidden mt-4 p-3 rounded-xl bg-sky-950/90 border border-sky-400/50 text-center">
+              <p class="text-xs text-sky-200 mb-1">Dicta este código a tu pareja:</p>
+              <div class="flex items-center justify-center gap-2">
+                <span id="display-room-code" class="font-mono-coord text-2xl font-extrabold tracking-widest text-amber-300">----</span>
+                <button onclick="copyRoomCode()" class="px-2.5 py-1 rounded bg-sky-700 hover:bg-sky-600 text-xs font-bold text-white">Copiar</button>
+              </div>
+              <p class="text-[11px] text-sky-300/80 mt-2 animate-pulse">Esperando a que se conecte tu pareja...</p>
+            </div>
+          </div>
+
+          <!-- Unirse a sala -->
+          <div class="bg-slate-950/70 border border-emerald-500/25 rounded-xl p-5 flex flex-col justify-between">
+            <div>
+              <h3 class="font-naval text-lg font-bold text-emerald-300 flex items-center gap-2">
+                <span>📡</span> Unirse a Sala (Jugador 2)
+              </h3>
+              <p class="text-xs text-slate-400 mt-1 mb-3">Escribe el código que creó tu compañero para conectar sus radares.</p>
+              <input id="join-code-input" type="text" maxlength="4" placeholder="CÓDIGO (Ej. A7K2)"
+                class="w-full px-3 py-2.5 mb-3 rounded-lg bg-slate-900 border border-emerald-500/40 text-center font-mono-coord text-lg font-bold uppercase tracking-widest text-amber-300 placeholder-slate-600 focus:outline-none focus:border-emerald-400" />
+            </div>
+            <button id="btn-join-room" onclick="joinRoom()"
+              class="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-sm shadow-lg shadow-emerald-600/25 transition active:scale-95">
+              Conectar al Radar
+            </button>
+          </div>
+        </div>
+
+        <!-- Modo práctica CPU -->
+        <div class="border-t border-slate-800 pt-4 flex flex-col sm:flex-row items-center justify-between gap-3">
+          <p class="text-xs text-slate-400">¿No tienes pareja en este momento? Practica coordenadas contra el sistema.</p>
+          <button onclick="startSoloMode()"
+            class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-bold text-amber-300 transition whitespace-nowrap">
+            🤖 Practicar vs. Computadora
+          </button>
+        </div>
+
+        <p id="lobby-error" class="hidden mt-3 text-center text-xs font-semibold text-rose-400 bg-rose-950/50 border border-rose-500/30 py-2 px-3 rounded-lg"></p>
+      </div>
+    </section>
+
+    <!-- ==================== PANTALLA 2: DESPLIEGUE DE FLOTA ==================== -->
+    <section id="screen-setup" class="hidden">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <!-- Panel izquierdo: Astillero -->
+        <div class="lg:col-span-5 bg-slate-900/85 border border-sky-500/25 rounded-2xl p-5 shadow-xl">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="font-naval text-xl font-bold text-sky-300">Astillero Naval</h2>
+            <span id="setup-opponent-status" class="text-xs px-2.5 py-1 rounded-full bg-slate-800 text-slate-300 border border-slate-700">
+              Rival: preparando...
+            </span>
+          </div>
+          <p class="text-xs text-slate-300 mb-4">
+            Selecciona un barco de la lista y haz clic en el océano para ubicarlo. Usa <strong>Rotar</strong> (o la tecla <kbd class="px-1.5 py-0.5 bg-slate-800 border border-slate-600 rounded text-amber-300">R</kbd>) para cambiar su orientación.
+          </p>
+
+          <!-- Lista de barcos -->
+          <div id="ship-selector-list" class="space-y-2 mb-4"></div>
+
+          <!-- Botones de control -->
+          <div class="grid grid-cols-2 gap-2.5 mb-4">
+            <button onclick="toggleOrientation()"
+              class="py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-sky-500/35 text-xs font-bold text-sky-200 flex items-center justify-center gap-1.5 transition">
+              <span>🔄</span> Rotar (<span id="orientation-label">Horizontal</span>)
+            </button>
+            <button onclick="randomizeFleet()"
+              class="py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-amber-500/35 text-xs font-bold text-amber-300 flex items-center justify-center gap-1.5 transition">
+              <span>🎲</span> Posición Aleatoria
+            </button>
+          </div>
+
+          <button id="btn-ready-fleet" onclick="confirmFleetReady()" disabled
+            class="w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed hover:from-emerald-500 hover:to-teal-500 text-white font-naval text-base font-bold uppercase tracking-wider shadow-lg transition">
+            ¡Flota Lista para el Combate!
+          </button>
+        </div>
+
+        <!-- Panel derecho: Tablero de colocación -->
+        <div class="lg:col-span-7 bg-slate-900/85 border border-sky-500/25 rounded-2xl p-4 sm:p-6 shadow-xl flex flex-col items-center">
+          <div class="w-full flex items-center justify-between mb-3">
+            <span class="font-naval text-sm font-bold uppercase tracking-wider text-sky-300">Mapa de Despliegue Propio</span>
+            <span id="hover-setup-coord" class="font-mono-coord text-xs px-2.5 py-1 rounded bg-slate-950 border border-sky-500/30 text-amber-300">
+              Celda: --
+            </span>
+          </div>
+          <div id="setup-board-container" class="w-full max-w-[460px] aspect-square"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== PANTALLA 3: COMBATE NAVAL ==================== -->
+    <section id="screen-battle" class="hidden space-y-4">
+
+      <!-- Barra de Turno y Consola de Lanzamiento Obligatoria por Coordenada -->
+      <div id="command-console" class="bg-slate-900/90 border-2 border-sky-500/40 rounded-2xl p-4 shadow-2xl transition-all">
+        <div class="flex flex-col lg:flex-row items-center justify-between gap-4">
+          <!-- Indicador de turno -->
+          <div class="flex items-center gap-3 w-full lg:w-auto">
+            <div id="turn-pulse" class="w-4 h-4 rounded-full bg-emerald-400 animate-ping"></div>
+            <div>
+              <p id="turn-banner" class="font-naval text-lg sm:text-xl font-bold text-white leading-tight">¡TU TURNO DE ATACAR!</p>
+              <p id="turn-subtext" class="text-xs text-sky-300">Identifica la columna (A–J) y fila (1–10) y escribe la coordenada abajo.</p>
+            </div>
+          </div>
+
+          <!-- Formulario de coordenada obligatoria -->
+          <form id="fire-form" class="flex items-center gap-2 w-full lg:w-auto justify-end">
+            <div class="flex items-center bg-slate-950 border-2 border-sky-400/60 focus-within:border-amber-400 rounded-xl px-3 py-1.5 shadow-inner">
+              <span class="font-mono-coord text-xs font-bold text-sky-400 mr-2 select-none">COORDENADA:</span>
+              <input id="coord-input" type="text" maxlength="3" autocomplete="off" placeholder="Ej. B4"
+                class="w-24 bg-transparent font-mono-coord text-xl font-extrabold uppercase text-amber-300 placeholder-slate-600 focus:outline-none text-center" />
+            </div>
+            <button id="btn-fire" type="submit"
+              class="px-5 py-3 rounded-xl bg-gradient-to-r from-rose-600 to-orange-600 hover:from-rose-500 hover:to-orange-500 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500 text-white font-naval font-bold text-sm sm:text-base uppercase tracking-wider shadow-lg shadow-rose-600/30 transition active:scale-95 flex items-center gap-2">
+              <span>🚀</span> Lanzar Misil
+            </button>
+          </form>
+        </div>
+
+        <!-- Mensaje de aviso / feedback rápido -->
+        <div id="console-feedback" class="hidden mt-2.5 text-center text-xs font-semibold py-1.5 px-3 rounded-lg bg-amber-500/15 border border-amber-400/40 text-amber-200"></div>
+      </div>
+
+      <!-- Dos Tableros + Bitácora -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+
+        <!-- Tablero Propio (Izquierda) -->
+        <div class="lg:col-span-5 bg-slate-900/80 border border-sky-500/20 rounded-2xl p-3 sm:p-4 shadow-xl flex flex-col items-center">
+          <div class="w-full flex items-center justify-between mb-2">
+            <h3 class="font-naval text-sm font-bold text-sky-300 uppercase flex items-center gap-1.5">
+              <span>🛡️</span> <span id="label-my-name">Mi Flota</span>
+            </h3>
+            <span id="my-ships-left" class="text-xs font-bold px-2 py-0.5 rounded bg-sky-950 text-sky-300 border border-sky-500/30">
+              Barcos intactos: 5/5
+            </span>
+          </div>
+          <div id="my-board-container" class="w-full max-w-[390px] aspect-square"></div>
+        </div>
+
+        <!-- Radar Enemigo (Centro/Derecha) -->
+        <div id="enemy-board-card" class="lg:col-span-5 bg-slate-900/85 border border-rose-500/30 rounded-2xl p-3 sm:p-4 shadow-xl flex flex-col items-center">
+          <div class="w-full flex items-center justify-between mb-2">
+            <h3 class="font-naval text-sm font-bold text-rose-300 uppercase flex items-center gap-1.5">
+              <span>🎯</span> <span id="label-enemy-name">Radar Enemigo</span>
+            </h3>
+            <span id="enemy-ships-left" class="text-xs font-bold px-2 py-0.5 rounded bg-rose-950/70 text-rose-300 border border-rose-500/30">
+              Flota rival: 5/5
+            </span>
+          </div>
+          <div id="enemy-board-container" class="w-full max-w-[390px] aspect-square"></div>
+          <p class="text-[11px] text-slate-400 mt-2 text-center">
+            Pasa el cursor para iluminar la columna y fila, luego escribe la coordenada arriba.
+          </p>
+        </div>
+
+        <!-- Bitácora de disparos -->
+        <div class="lg:col-span-2 bg-slate-900/80 border border-slate-700/60 rounded-2xl p-3 shadow-xl h-full max-h-[465px] flex flex-col">
+          <h4 class="font-naval text-xs font-bold uppercase tracking-wider text-amber-300 border-b border-slate-800 pb-2 mb-2">
+            Bitácora de Tiros
+          </h4>
+          <div id="battle-log" class="space-y-1.5 overflow-y-auto flex-1 pr-1 text-xs font-mono-coord">
+            <p class="text-slate-500 text-[11px] italic">Sin lanzamientos aún...</p>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- ==================== PANTALLA 4: VICTORIA / DERROTA ==================== -->
+    <section id="screen-gameover" class="hidden max-w-xl mx-auto w-full">
+      <div class="bg-slate-900/90 border-2 border-amber-400/50 rounded-2xl p-6 sm:p-8 text-center shadow-2xl">
+        <div id="gameover-emoji" class="text-6xl mb-3">🏆</div>
+        <h2 id="gameover-title" class="font-naval text-3xl font-bold text-amber-300 uppercase">¡Victoria Naval!</h2>
+        <p id="gameover-subtitle" class="text-slate-300 text-sm mt-1 mb-6">Has hundido toda la flota enemiga.</p>
+
+        <div class="grid grid-cols-3 gap-3 bg-slate-950/80 border border-slate-800 rounded-xl p-4 mb-6">
+          <div>
+            <p class="text-[11px] text-slate-400 uppercase">Disparos</p>
+            <p id="stat-shots" class="font-mono-coord text-xl font-bold text-white">0</p>
+          </div>
+          <div>
+            <p class="text-[11px] text-slate-400 uppercase">Impactos</p>
+            <p id="stat-hits" class="font-mono-coord text-xl font-bold text-emerald-400">0</p>
+          </div>
+          <div>
+            <p class="text-[11px] text-slate-400 uppercase">Puntería</p>
+            <p id="stat-accuracy" class="font-mono-coord text-xl font-bold text-amber-300">0%</p>
+          </div>
+        </div>
+
+        <div class="flex flex-col sm:flex-row gap-3 justify-center">
+          <button onclick="requestRematch()"
+            class="px-6 py-3 rounded-xl bg-gradient-to-r from-sky-600 to-blue-600 hover:from-sky-500 hover:to-blue-500 text-white font-naval font-bold uppercase tracking-wider shadow-lg transition">
+            🔄 Jugar Revancha
+          </button>
+          <button onclick="location.reload()"
+            class="px-6 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-sm transition">
+            Salir al Inicio
+          </button>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    /* ==================== CONFIGURACIÓN Y ESTADO ==================== */
+    const COLS = ['A','B','C','D','E','F','G','H','I','J'];
+    const ROWS = [1,2,3,4,5,6,7,8,9,10];
+    const SHIPS_CONFIG = [
+      { id: 'carrier',    name: 'Portaaviones', size: 5, color: '#38bdf8' },
+      { id: 'battleship', name: 'Acorazado',    size: 4, color: '#60a5fa' },
+      { id: 'cruiser',    name: 'Crucero',      size: 3, color: '#34d399' },
+      { id: 'submarine',  name: 'Submarino',    size: 3, color: '#a78bfa' },
+      { id: 'destroyer',  name: 'Destructor',   size: 2, color: '#fbbf24' }
+    ];
+
+    let state = {
+      mode: 'multi', // 'multi' | 'solo'
+      isHost: false,
+      myName: 'Capitán',
+      enemyName: 'Rival',
+      peer: null,
+      conn: null,
+      roomCode: '',
+      soundEnabled: true,
+
+      // Fase de despliegue
+      selectedShipId: 'carrier',
+      orientation: 'H', // 'H' | 'V'
+      myShips: [], // { id, name, size, cells: ['A1','A2'], hits: [], sunk: false }
+      myReady: false,
+      enemyReady: false,
+
+      // Fase de batalla
+      myTurn: false,
+      isAnimating: false,
+      myShots: {},     // { 'B4': 'hit' | 'miss' }
+      enemyShots: {},  // { 'C3': 'hit' | 'miss' }
+      enemyShips: [],  // Solo usado en modo CPU o revelado al hundir
+      enemySunkCount: 0,
+      cpuTargets: []   // IA inteligente para modo solo
+    };
+
+    /* ==================== AUDIO SINTETIZADO (WEB AUDIO API) ==================== */
+    let audioCtx = null;
+    function ensureAudio() {
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContextClass) return;
+      if (!audioCtx) audioCtx = new AudioContextClass();
+      if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+    }
+
+    function toggleSound() {
+      state.soundEnabled = !state.soundEnabled;
+      document.getElementById('sound-icon').textContent = state.soundEnabled ? '🔊' : '🔇';
+      document.getElementById('sound-label').textContent = state.soundEnabled ? 'Sonido ON' : 'Sonido OFF';
+    }
+
+    function playSound(type) {
+      if (!state.soundEnabled) return;
+      try {
+        ensureAudio();
+        if (!audioCtx) return;
+        const now = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+
+        if (type === 'launch') {
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(220, now);
+          osc.frequency.exponentialRampToValueAtTime(880, now + 0.45);
+          gain.gain.setValueAtTime(0.15, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+          osc.start(now);
+          osc.stop(now + 0.5);
+        } else if (type === 'hit') {
+          osc.type = 'square';
+          osc.frequency.setValueAtTime(140, now);
+          osc.frequency.exponentialRampToValueAtTime(35, now + 0.4);
+          gain.gain.setValueAtTime(0.28, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+          osc.start(now);
+          osc.stop(now + 0.45);
+        } else if (type === 'miss') {
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(420, now);
+          osc.frequency.exponentialRampToValueAtTime(160, now + 0.25);
+          gain.gain.setValueAtTime(0.12, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+          osc.start(now);
+          osc.stop(now + 0.3);
+        } else if (type === 'sunk') {
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(180, now);
+          osc.frequency.setValueAtTime(130, now + 0.15);
+          osc.frequency.exponentialRampToValueAtTime(40, now + 0.65);
+          gain.gain.setValueAtTime(0.3, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.7);
+          osc.start(now);
+          osc.stop(now + 0.72);
+        }
+      } catch (e) {}
+    }
+
+    /* ==================== CONEXIÓN EN RED (PEERJS) ==================== */
+    function getPlayerName() {
+      const val = document.getElementById('player-name').value.trim();
+      return val || (state.isHost ? 'Capitán 1' : 'Capitán 2');
+    }
+
+    function showLobbyError(msg) {
+      const el = document.getElementById('lobby-error');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+    }
+
+    function generateCode() {
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      let code = '';
+      for (let i = 0; i < 4; i++) code += chars[Math.floor(Math.random() * chars.length)];
+      return code;
+    }
+
+    function createRoom() {
+      ensureAudio();
+      if (typeof Peer === 'undefined') {
+        showLobbyError('No se pudo cargar el servicio de conexión. Revisa tu internet y vuelve a cargar la página.');
+        return;
+      }
+      state.mode = 'multi';
+      state.isHost = true;
+      state.myName = getPlayerName();
+      state.roomCode = generateCode();
+
+      const btn = document.getElementById('btn-create-room');
+      btn.disabled = true;
+      btn.textContent = 'Conectando satélite...';
+
+      state.peer = new Peer('BN5TO-' + state.roomCode);
+
+      state.peer.on('open', () => {
+        btn.classList.add('hidden');
+        document.getElementById('room-created-box').classList.remove('hidden');
+        document.getElementById('display-room-code').textContent = state.roomCode;
+        document.getElementById('net-badge').classList.remove('hidden');
+        document.getElementById('net-badge').textContent = '● Sala: ' + state.roomCode;
+      });
+
+      state.peer.on('connection', (conn) => {
+        state.conn = conn;
+        setupConnectionHandlers();
+      });
+
+      state.peer.on('error', (err) => {
+        btn.disabled = false;
+        btn.textContent = 'Generar Código de Sala';
+        showLobbyError('Error de red: ' + err.type + '. Intenta de nuevo.');
+      });
+    }
+
+    function copyRoomCode() {
+      navigator.clipboard.writeText(state.roomCode);
+      alert('Código copiado: ' + state.roomCode);
+    }
+
+    function joinRoom() {
+      ensureAudio();
+      if (typeof Peer === 'undefined') {
+        showLobbyError('No se pudo cargar el servicio de conexión. Revisa tu internet y vuelve a cargar la página.');
+        return;
+      }
+      const code = document.getElementById('join-code-input').value.trim().toUpperCase();
+      if (code.length !== 4) {
+        showLobbyError('Escribe el código de 4 caracteres que creó tu compañero.');
+        return;
+      }
+      state.mode = 'multi';
+      state.isHost = false;
+      state.myName = getPlayerName();
+      state.roomCode = code;
+
+      const btn = document.getElementById('btn-join-room');
+      btn.disabled = true;
+      btn.textContent = 'Buscando sala...';
+      state.peer = new Peer();
+      state.peer.on('open', () => {
+        state.conn = state.peer.connect('BN5TO-' + code, { reliable: true });
+        state.conn.on('open', () => {
+          document.getElementById('net-badge').classList.remove('hidden');
+          document.getElementById('net-badge').textContent = '● Conectado';
+          setupConnectionHandlers();
+          sendNet({ type: 'hello', name: state.myName });
+          btn.textContent = 'Conectado';
+        });
+        state.conn.on('error', () => {
+          btn.disabled = false;
+          btn.textContent = 'Conectar al Radar';
+          showLobbyError('No fue posible conectar. Verifica el código y que tu compañero siga en la sala.');
+        });
+      });
+      state.peer.on('error', err => {
+        btn.disabled = false;
+        btn.textContent = 'Conectar al Radar';
+        showLobbyError('Error de conexión: ' + (err.type || 'desconocido') + '. Intenta nuevamente.');
+      });
+      state.peer.on('disconnected', () => {
+        document.getElementById('net-badge').textContent = '● Reconectando...';
+        try { state.peer.reconnect(); } catch (_) {}
+      });
+    }
+
+    function sendNet(payload) {
+      if (state.conn && state.conn.open) state.conn.send(payload);
+    }
+
+    function setupConnectionHandlers() {
+      if (!state.conn) return;
+      state.conn.on('open', () => {
+        document.getElementById('net-badge').classList.remove('hidden');
+        document.getElementById('net-badge').textContent = '● En línea';
+      });
+      state.conn.on('data', data => handleNetMessage(data));
+      state.conn.on('close', () => {
+        document.getElementById('net-badge').textContent = '● Rival desconectado';
+        if (!document.getElementById('screen-battle').classList.contains('hidden')) {
+          showFeedback('Se perdió la conexión con el rival. No cierres esta página; intenta reconectar.');
+        } else {
+          showLobbyError('Tu compañero se desconectó.');
+        }
+      });
+      state.conn.on('error', () => showLobbyError('Ocurrió un problema durante la conexión.'));
+    }
+
+    function handleNetMessage(msg) {
+      if (!msg || typeof msg !== 'object') return;
+      if (msg.type === 'hello') {
+        state.enemyName = String(msg.name || 'Rival').slice(0, 20);
+        document.getElementById('setup-opponent-status').textContent = 'Rival: conectado';
+        sendNet({ type: 'hello_ack', name: state.myName });
+      } else if (msg.type === 'hello_ack') {
+        state.enemyName = String(msg.name || 'Rival').slice(0, 20);
+        document.getElementById('setup-opponent-status').textContent = 'Rival: conectado';
+      } else if (msg.type === 'ready') {
+        state.enemyReady = true;
+        updateReadyStatus();
+        maybeStartBattle();
+      } else if (msg.type === 'fire') {
+        receiveEnemyShot(msg.coord);
+      } else if (msg.type === 'result') {
+        receiveShotResult(msg.coord, msg.result, msg.sunkShip);
+      } else if (msg.type === 'rematch') {
+        resetForRematch(true);
+      }
+    }
+
+    /* ==================== DESPLIEGUE DE FLOTA ==================== */
+    function showScreen(id) {
+      ['screen-lobby','screen-setup','screen-battle','screen-gameover'].forEach(screenId => {
+        document.getElementById(screenId).classList.toggle('hidden', screenId !== id);
+      });
+    }
+
+    function startSoloMode() {
+      ensureAudio();
+      state.mode = 'solo';
+      state.isHost = true;
+      state.myName = getPlayerName();
+      state.enemyName = 'Computadora';
+      state.peer = null;
+      state.conn = null;
+      state.myShips = [];
+      state.myReady = false;
+      state.enemyReady = true;
+      state.selectedShipId = 'carrier';
+      state.orientation = 'H';
+      showScreen('screen-setup');
+      renderShipSelector();
+      renderSetupBoard();
+      updateReadyStatus();
+    }
+
+    function toggleOrientation() {
+      state.orientation = state.orientation === 'H' ? 'V' : 'H';
+      document.getElementById('orientation-label').textContent =
+        state.orientation === 'H' ? 'Horizontal' : 'Vertical';
+      renderShipSelector();
+    }
+
+    function renderShipSelector() {
+      const root = document.getElementById('ship-selector-list');
+      root.innerHTML = '';
+      SHIPS_CONFIG.forEach(ship => {
+        const placed = state.myShips.some(s => s.id === ship.id);
+        const selected = state.selectedShipId === ship.id;
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.disabled = placed;
+        button.className = `w-full flex items-center justify-between gap-3 p-3 rounded-xl border text-left transition ${
+          placed ? 'opacity-45 bg-slate-900 border-slate-700 cursor-not-allowed' :
+          selected ? 'bg-sky-950 border-sky-400 shadow-lg shadow-sky-900/30' :
+          'bg-slate-950 border-slate-700 hover:border-sky-500/60'}`;
+        const silhouette = Array.from({length: ship.size}, () =>
+          '<span class="block h-3 flex-1 rounded-sm" style="background:' + ship.color + '"></span>').join('');
+        button.innerHTML = `<span class="flex-1 min-w-0"><span class="block text-sm font-bold ${selected ? 'text-white' : 'text-slate-200'}">${ship.name}</span><span class="text-[11px] text-slate-400">${ship.size} casillas ${placed ? '• Colocado' : ''}</span></span><span class="flex gap-0.5 w-24">${silhouette}</span>`;
+        button.addEventListener('click', () => {
+          state.selectedShipId = ship.id;
+          renderShipSelector();
+        });
+        root.appendChild(button);
+      });
+      const allPlaced = state.myShips.length === SHIPS_CONFIG.length;
+      document.getElementById('btn-ready-fleet').disabled = !allPlaced;
+    }
+
+    function renderSetupBoard() {
+      const root = document.getElementById('setup-board-container');
+      root.innerHTML = buildBoardHTML('setup');
+      attachBoardHover(root);
+      root.querySelectorAll('[data-coord]').forEach(cell => {
+        cell.addEventListener('click', () => placeSelectedShip(cell.dataset.coord));
+      });
+      paintShips(root, state.myShips, false);
+    }
+
+    function buildBoardHTML(kind) {
+      let html = '<div class="grid w-full h-full gap-px ocean-grid rounded-lg overflow-hidden" style="grid-template-columns: repeat(11,minmax(0,1fr));grid-template-rows: repeat(11,minmax(0,1fr))">';
+      html += '<div></div>';
+      COLS.forEach(c => html += `<div class="coord-header flex items-center justify-center text-[10px] sm:text-xs font-bold" data-col="${c}">${c}</div>`);
+      ROWS.forEach(r => {
+        html += `<div class="coord-header flex items-center justify-center text-[10px] sm:text-xs font-bold" data-row="${r}">${r}</div>`;
+        COLS.forEach(c => {
+          const coord = c + r;
+          html += `<button type="button" data-coord="${coord}" aria-label="Coordenada ${coord}" class="sea-cell min-w-0 min-h-0 bg-sky-950/40 ${kind === 'enemy' ? 'radar-hover cursor-crosshair' : 'cursor-pointer'}"></button>`;
+        });
+      });
+      html += '</div>';
+      return html;
+    }
+
+    function coordToIndex(coord) {
+      const match = /^([A-J])(10|[1-9])$/.exec(String(coord || '').toUpperCase());
+      if (!match) return null;
+      return { x: COLS.indexOf(match[1]), y: Number(match[2]) - 1 };
+    }
+
+    function cellsForShip(start, size, orientation) {
+      const pos = coordToIndex(start);
+      if (!pos) return null;
+      const cells = [];
+      for (let i = 0; i < size; i++) {
+        const x = pos.x + (orientation === 'H' ? i : 0);
+        const y = pos.y + (orientation === 'V' ? i : 0);
+        if (x > 9 || y > 9) return null;
+        cells.push(COLS[x] + (y + 1));
+      }
+      return cells;
+    }
+
+    function placeSelectedShip(coord) {
+      if (state.myReady) return;
+      const config = SHIPS_CONFIG.find(s => s.id === state.selectedShipId);
+      if (!config || state.myShips.some(s => s.id === config.id)) return;
+      const cells = cellsForShip(coord, config.size, state.orientation);
+      if (!cells) {
+        showSetupMessage('El barco no cabe en esa posición. Prueba otra casilla u orientación.');
+        return;
+      }
+      if (cells.some(c => state.myShips.some(ship => ship.cells.includes(c)))) {
+        showSetupMessage('Esa posición se cruza con otro barco. Elige otra.');
+        return;
+      }
+      state.myShips.push({ ...config, cells, hits: [], sunk: false });
+      const next = SHIPS_CONFIG.find(s => !state.myShips.some(p => p.id === s.id));
+      if (next) state.selectedShipId = next.id;
+      renderShipSelector();
+      renderSetupBoard();
+      showSetupMessage(config.name + ' colocado correctamente.');
+    }
+
+    function showSetupMessage(message) {
+      const el = document.getElementById('hover-setup-coord');
+      el.textContent = message;
+    }
+
+    function attachBoardHover(root) {
+      root.querySelectorAll('[data-coord]').forEach(cell => {
+        cell.addEventListener('mouseenter', () => {
+          const c = cell.dataset.coord;
+          document.getElementById('hover-setup-coord').textContent = 'Celda: ' + c;
+          root.querySelectorAll('.coord-header').forEach(h => h.classList.remove('active-guide'));
+          const pos = coordToIndex(c);
+          if (!pos) return;
+          root.querySelector(`[data-col="${COLS[pos.x]}"]`)?.classList.add('active-guide');
+          root.querySelector(`[data-row="${pos.y + 1}"]`)?.classList.add('active-guide');
+        });
+      });
+    }
+
+    function randomizeFleet() {
+      if (state.myReady) return;
+      state.myShips = [];
+      for (const config of SHIPS_CONFIG) {
+        let placed = false, attempts = 0;
+        while (!placed && attempts++ < 500) {
+          const orientation = Math.random() < 0.5 ? 'H' : 'V';
+          const x = Math.floor(Math.random() * 10);
+          const y = Math.floor(Math.random() * 10);
+          const cells = cellsForShip(COLS[x] + (y + 1), config.size, orientation);
+          if (cells && !cells.some(c => state.myShips.some(ship => ship.cells.includes(c)))) {
+            state.myShips.push({ ...config, cells, hits: [], sunk: false });
+            placed = true;
+          }
+        }
+      }
+      state.selectedShipId = SHIPS_CONFIG.find(s => !state.myShips.some(p => p.id === s.id))?.id || 'carrier';
+      renderShipSelector();
+      renderSetupBoard();
+      showSetupMessage('Flota distribuida aleatoriamente.');
+    }
+
+    function paintShips(root, ships, reveal) {
+      ships.forEach(ship => {
+        ship.cells.forEach(coord => {
+          const cell = root.querySelector(`[data-coord="${coord}"]`);
+          if (!cell) return;
+          if (reveal || ship.sunk) {
+            cell.style.background = ship.color;
+            cell.style.boxShadow = 'inset 0 0 8px rgba(255,255,255,.2)';
+          } else {
+            cell.style.background = 'rgba(56,189,248,.35)';
+          }
+          cell.innerHTML = '<span class="block w-full h-full rounded-sm border border-white/20"></span>';
+        });
+      });
+    }
+
+    function confirmFleetReady() {
+      if (state.myShips.length !== SHIPS_CONFIG.length) return;
+      state.myReady = true;
+      document.getElementById('btn-ready-fleet').disabled = true;
+      document.getElementById('btn-ready-fleet').textContent = 'Flota confirmada';
+      if (state.mode === 'multi') sendNet({ type: 'ready' });
+      updateReadyStatus();
+      maybeStartBattle();
+    }
+
+    function updateReadyStatus() {
+      const status = document.getElementById('setup-opponent-status');
+      if (state.mode === 'solo') status.textContent = 'Rival: computadora lista';
+      else status.textContent = state.enemyReady ? 'Rival: flota lista' : 'Rival: preparando...';
+    }
+
+    function maybeStartBattle() {
+      if (!state.myReady || !state.enemyReady || state.started) return;
+      state.started = true;
+      state.myTurn = state.mode === 'solo' ? true : state.isHost;
+      state.myShots = {};
+      state.enemyShots = {};
+      state.enemySunkCount = 0;
+      state.cpuTargets = [];
+      state.shotCount = 0;
+      state.hitCount = 0;
+      showScreen('screen-battle');
+      document.getElementById('label-my-name').textContent = state.myName;
+      document.getElementById('label-enemy-name').textContent = state.enemyName;
+      renderBattleBoards();
+      updateTurnUI();
+      addLog('Combate iniciado. ¡Buena suerte, capitán!');
+    }
+
+    /* ==================== COMBATE ==================== */
+    function renderBattleBoards() {
+      const mine = document.getElementById('my-board-container');
+      const enemy = document.getElementById('enemy-board-container');
+      mine.innerHTML = buildBoardHTML('mine');
+      enemy.innerHTML = buildBoardHTML('enemy');
+      paintShips(mine, state.myShips, true);
+      renderShotMarks(mine, state.enemyShots, false);
+      renderShotMarks(enemy, state.myShots, true);
+      attachBattleHover(enemy);
+      enemy.querySelectorAll('[data-coord]').forEach(cell => {
+        cell.addEventListener('click', () => {
+          document.getElementById('coord-input').value = cell.dataset.coord;
+          document.getElementById('coord-input').focus();
+        });
+      });
+      updateShipCounters();
+    }
+
+    function attachBattleHover(root) {
+      root.querySelectorAll('[data-coord]').forEach(cell => {
+        cell.addEventListener('mouseenter', () => {
+          const pos = coordToIndex(cell.dataset.coord);
+          if (!pos) return;
+          const headers = root.querySelectorAll('.coord-header');
+          headers.forEach(h => h.classList.remove('active-guide'));
+          root.querySelector(`[data-col="${COLS[pos.x]}"]`)?.classList.add('active-guide');
+          root.querySelector(`[data-row="${pos.y + 1}"]`)?.classList.add('active-guide');
+        });
+        cell.addEventListener('mouseleave', () => {
+          root.querySelectorAll('.coord-header').forEach(h => h.classList.remove('active-guide'));
+        });
+      });
+    }
+
+    function renderShotMarks(root, shots, enemyBoard) {
+      Object.entries(shots).forEach(([coord, result]) => {
+        const cell = root.querySelector(`[data-coord="${coord}"]`);
+        if (!cell) return;
+        if (result === 'hit') {
+          cell.innerHTML = '<span class="text-base sm:text-xl">💥</span>';
+          cell.style.background = 'rgba(220,38,38,.5)';
+        } else {
+          cell.innerHTML = '<span class="text-sky-200 text-sm">〰</span>';
+          cell.style.background = 'rgba(14,116,144,.28)';
+        }
+      });
+      if (enemyBoard) {
+        state.enemyShips.filter(s => s.sunk).forEach(ship => ship.cells.forEach(coord => {
+          const cell = root.querySelector(`[data-coord="${coord}"]`);
+          if (cell) cell.style.outline = '2px solid ' + ship.color;
+        }));
+      }
+    }
+
+    function handleFireSubmit(event) {
+      event.preventDefault();
+      const input = document.getElementById('coord-input');
+      if (!state.started) {
+        showFeedback('La batalla aún no ha comenzado. Confirma tu flota primero.');
+        return;
+      }
+      if (!state.myTurn || state.isAnimating) {
+        showFeedback('Espera a que sea tu turno y termine la acción anterior.');
+        return;
+      }
+      const coord = input.value.trim().toUpperCase();
+      if (!coordToIndex(coord)) {
+        showFeedback('Coordenada inválida. Usa una columna A–J y una fila 1–10 (ej. B4).');
+        input.focus();
+        return;
+      }
+      if (Object.prototype.hasOwnProperty.call(state.myShots, coord)) {
+        showFeedback('Ya disparaste a ' + coord + '. Elige otra coordenada.');
+        input.select();
+        return;
+      }
+
+      input.value = '';
+      state.isAnimating = true;
+      updateTurnUI();
+      addLog('🚀 Misil lanzado hacia ' + coord + '...');
+      playSound('launch');
+
+      let processed = false;
+      const processShot = () => {
+        if (processed) return;
+        processed = true;
+        try {
+          if (state.mode === 'solo') {
+            resolvePlayerShot(coord);
+          } else {
+            sendNet({ type: 'fire', coord });
+            addLog('📡 Disparo enviado a ' + coord + '. Esperando resultado...');
+          }
+        } catch (error) {
+          console.error('Fallo al procesar el disparo:', error);
+          state.isAnimating = false;
+          updateTurnUI();
+          showFeedback('No se pudo procesar el disparo. Revisa la consola del navegador.');
+          addLog('⚠️ Error al procesar el disparo ' + coord + '.');
+        }
+      };
+      try {
+        animateMissile(coord, processShot);
+        // Respaldo: evita que un navegador sin Web Animations deje bloqueado el turno.
+        window.setTimeout(processShot, 1100);
+      } catch (error) {
+        console.error('No se pudo animar el misil:', error);
+        processShot();
+      }
+    }
+
+    function receiveEnemyShot(coord) {
+      if (!coordToIndex(coord) || Object.prototype.hasOwnProperty.call(state.enemyShots, coord)) return;
+      const ship = state.myShips.find(s => s.cells.includes(coord));
+      let result = 'miss', sunkShip = null;
+      if (ship) {
+        result = 'hit';
+        if (!ship.hits.includes(coord)) ship.hits.push(coord);
+        if (ship.hits.length === ship.size) {
+          ship.sunk = true;
+          sunkShip = { id: ship.id, name: ship.name, cells: ship.cells, color: ship.color };
+        }
+      }
+      state.enemyShots[coord] = result;
+      sendNet({ type: 'result', coord, result, sunkShip });
+      state.myTurn = true;
+      state.isAnimating = false;
+      playSound(result === 'hit' ? (sunkShip ? 'sunk' : 'hit') : 'miss');
+      addLog('El rival disparó a ' + coord + ': ' + (result === 'hit' ? 'IMPACTO' : 'agua') + '.');
+      renderBattleBoards();
+      requestAnimationFrame(() => showImpactOnBoard('my-board-container', coord, result));
+      if (state.myShips.every(s => s.sunk)) {
+        finishGame(false);
+        return;
+      }
+      updateTurnUI();
+    }
+
+    function receiveShotResult(coord, result, sunkShip) {
+      if (!coordToIndex(coord) || state.myShots[coord]) return;
+      state.myShots[coord] = result === 'hit' ? 'hit' : 'miss';
+      if (sunkShip && sunkShip.cells) {
+        state.enemyShips.push({ ...sunkShip, sunk: true });
+        state.enemySunkCount++;
+        addLog('¡Hundiste el ' + sunkShip.name + '!');
+      }
+      state.shotCount++;
+      if (result === 'hit') state.hitCount++;
+      playSound(result === 'hit' ? (sunkShip ? 'sunk' : 'hit') : 'miss');
+      addLog('Disparo a ' + coord + ': ' + (result === 'hit' ? 'IMPACTO' : 'AGUA') + '.');
+      state.myTurn = false;
+      state.isAnimating = false;
+      renderBattleBoards();
+      requestAnimationFrame(() => showImpactOnBoard('enemy-board-container', coord, result));
+      if (state.enemySunkCount >= SHIPS_CONFIG.length) {
+        finishGame(true);
+        return;
+      }
+      updateTurnUI();
+    }
+
+    function resolvePlayerShot(coord) {
+      const ship = state.enemyShips.find(s => s.cells.includes(coord));
+      let result = 'miss', sunkShip = null;
+      if (ship) {
+        result = 'hit';
+        if (!ship.hits.includes(coord)) ship.hits.push(coord);
+        if (ship.hits.length === ship.size) {
+          ship.sunk = true;
+          sunkShip = ship;
+          state.enemySunkCount++;
+        }
+      }
+      state.myShots[coord] = result;
+      state.shotCount++;
+      if (result === 'hit') state.hitCount++;
+
+      addLog(result === 'hit'
+        ? (sunkShip ? '💥 ' + coord + ': ¡BARCO HUNDIDO!' : '💥 ' + coord + ': ¡IMPACTO!')
+        : '🌊 ' + coord + ': ¡AGUA!');
+      playSound(result === 'hit' ? (sunkShip ? 'sunk' : 'hit') : 'miss');
+      renderBattleBoards();
+      // El tablero se reconstruye primero; después se coloca el efecto sobre la casilla.
+      showImpactOnBoard('enemy-board-container', coord, result);
+      showFeedback(result === 'hit'
+        ? (sunkShip ? '💥 ¡Barco hundido en ' + coord + '!' : '💥 ¡Impacto en ' + coord + '!')
+        : '🌊 ¡Agua en ' + coord + '! No había barco.');
+      state.isAnimating = false;
+
+      if (state.enemySunkCount >= SHIPS_CONFIG.length) {
+        finishGame(true);
+        return;
+      }
+      state.myTurn = false;
+      updateTurnUI();
+      window.setTimeout(cpuTurn, 950);
+    }
+
+    function cpuTurn() {
+      if (!state.started || state.mode !== 'solo' || state.myTurn) return;
+      const available = [];
+      COLS.forEach(c => ROWS.forEach(r => {
+        const coord = c + r;
+        if (!Object.prototype.hasOwnProperty.call(state.enemyShots, coord)) available.push(coord);
+      }));
+      if (!available.length) return;
+
+      state.cpuTargets = state.cpuTargets.filter(c => available.includes(c));
+      const coord = state.cpuTargets.length ? state.cpuTargets.shift() : available[Math.floor(Math.random() * available.length)];
+      const ship = state.myShips.find(s => s.cells.includes(coord));
+      let result = 'miss';
+      if (ship) {
+        result = 'hit';
+        if (!ship.hits.includes(coord)) ship.hits.push(coord);
+        if (ship.hits.length >= ship.size) {
+          ship.sunk = true;
+          state.cpuTargets = [];
+        } else {
+          const pos = coordToIndex(coord);
+          [[1,0],[-1,0],[0,1],[0,-1]].forEach(([dx,dy]) => {
+            const x = pos.x + dx, y = pos.y + dy;
+            if (x >= 0 && x < 10 && y >= 0 && y < 10) {
+              const next = COLS[x] + (y + 1);
+              if (!state.enemyShots[next] && !state.cpuTargets.includes(next)) state.cpuTargets.push(next);
+            }
+          });
+        }
+      }
+      state.enemyShots[coord] = result;
+      addLog(result === 'hit' ? '💥 Computadora: impacto en ' + coord + '.' : '🌊 Computadora: agua en ' + coord + '.');
+      playSound(result === 'hit' ? 'hit' : 'miss');
+      renderBattleBoards();
+      showImpactOnBoard('my-board-container', coord, result);
+      showFeedback(result === 'hit'
+        ? '🤖 La computadora impactó tu flota en ' + coord + '.'
+        : '🤖 La computadora falló en ' + coord + '.');
+      if (state.myShips.every(s => s.sunk)) {
+        finishGame(false);
+        return;
+      }
+      state.myTurn = true;
+      updateTurnUI();
+    }
+
+    function updateTurnUI() {
+      const banner = document.getElementById('turn-banner');
+      const sub = document.getElementById('turn-subtext');
+      const pulse = document.getElementById('turn-pulse');
+      const fire = document.getElementById('btn-fire');
+      const input = document.getElementById('coord-input');
+      banner.textContent = state.myTurn ? '¡TU TURNO DE ATACAR!' : 'TURNO DEL RIVAL';
+      sub.textContent = state.myTurn ? 'Escribe una coordenada del radar enemigo (A–J y 1–10).' : 'Espera el movimiento del rival...';
+      pulse.className = 'w-4 h-4 rounded-full ' + (state.myTurn ? 'bg-emerald-400 animate-ping' : 'bg-rose-400');
+      fire.disabled = !state.myTurn || state.isAnimating;
+      input.disabled = !state.myTurn || state.isAnimating;
+      document.getElementById('enemy-board-card').classList.toggle('opacity-70', !state.myTurn);
+    }
+
+    function updateShipCounters() {
+      const mineAlive = state.myShips.filter(s => !s.sunk).length;
+      const enemyAlive = state.mode === 'solo' ? SHIPS_CONFIG.length - state.enemySunkCount : SHIPS_CONFIG.length - state.enemySunkCount;
+      document.getElementById('my-ships-left').textContent = 'Barcos intactos: ' + mineAlive + '/' + SHIPS_CONFIG.length;
+      document.getElementById('enemy-ships-left').textContent = 'Flota rival: ' + enemyAlive + '/' + SHIPS_CONFIG.length;
+    }
+
+    function showFeedback(message) {
+      const el = document.getElementById('console-feedback');
+      el.textContent = message;
+      el.classList.remove('hidden');
+      window.clearTimeout(showFeedback.timer);
+      showFeedback.timer = window.setTimeout(() => el.classList.add('hidden'), 3000);
+    }
+
+    function addLog(message) {
+      const log = document.getElementById('battle-log');
+      if (log.children.length === 1 && log.textContent.includes('Sin lanzamientos')) log.innerHTML = '';
+      const line = document.createElement('p');
+      line.className = 'border-b border-slate-800/70 pb-1 text-slate-300';
+      line.textContent = message;
+      log.prepend(line);
+    }
+
+    function showImpactOnBoard(containerId, coord, result) {
+      const root = document.getElementById(containerId);
+      const cell = root.querySelector(`[data-coord="${coord}"]`);
+      if (!cell) return;
+      const effect = document.createElement('span');
+      effect.className = result === 'hit' ? 'blast-ring' : 'splash-ring';
+      cell.appendChild(effect);
+      if (result === 'hit') root.classList.add('shake-board');
+      window.setTimeout(() => {
+        effect.remove();
+        root.classList.remove('shake-board');
+      }, 800);
+    }
+
+    function animateMissile(coord, callback) {
+      const target = document.querySelector(`#enemy-board-container [data-coord="${coord}"]`);
+      const layer = document.getElementById('missile-layer');
+      if (!target || !layer) {
+        window.setTimeout(callback, 80);
+        return;
+      }
+
+      const rect = target.getBoundingClientRect();
+      const startX = Math.max(24, window.innerWidth * 0.50);
+      const startY = Math.max(24, window.innerHeight - 60);
+      const endX = rect.left + rect.width / 2;
+      const endY = rect.top + rect.height / 2;
+
+      const missile = document.createElement('div');
+      missile.className = 'flying-missile';
+      missile.textContent = '🚀';
+      Object.assign(missile.style, {
+        position: 'fixed',
+        left: startX + 'px',
+        top: startY + 'px',
+        width: '36px',
+        height: '30px',
+        fontSize: '26px',
+        lineHeight: '30px',
+        zIndex: '10000',
+        pointerEvents: 'none',
+        transform: 'translate(-50%,-50%)',
+        filter: 'drop-shadow(0 0 9px #fb923c)',
+        transition: 'left 650ms cubic-bezier(.2,.7,.3,1), top 650ms cubic-bezier(.2,.7,.3,1), transform 650ms ease'
+      });
+      layer.appendChild(missile);
+
+      let finished = false;
+      const finish = () => {
+        if (finished) return;
+        finished = true;
+        missile.remove();
+        callback();
+      };
+
+      requestAnimationFrame(() => {
+        missile.style.left = endX + 'px';
+        missile.style.top = endY + 'px';
+        missile.style.transform = 'translate(-50%,-50%) rotate(35deg) scale(.85)';
+      });
+      // Temporizador de seguridad: el resultado nunca depende de que termine una animación CSS.
+      window.setTimeout(finish, 720);
+    }
+
+    function finishGame(won) {
+      state.started = false;
+      state.isAnimating = false;
+      showScreen('screen-gameover');
+      document.getElementById('gameover-emoji').textContent = won ? '🏆' : '⚓';
+      document.getElementById('gameover-title').textContent = won ? '¡Victoria Naval!' : 'Fin de la misión';
+      document.getElementById('gameover-subtitle').textContent = won
+        ? 'Has hundido toda la flota enemiga.'
+        : 'Tu flota ha sido hundida. ¡Inténtalo de nuevo!';
+      document.getElementById('stat-shots').textContent = state.shotCount || 0;
+      document.getElementById('stat-hits').textContent = state.hitCount || 0;
+      document.getElementById('stat-accuracy').textContent =
+        (state.shotCount ? Math.round(state.hitCount / state.shotCount * 100) : 0) + '%';
+    }
+
+    function requestRematch() {
+      if (state.mode === 'multi') sendNet({ type: 'rematch' });
+      resetForRematch(true);
+    }
+
+    function resetForRematch(showSetup) {
+      state.myShips = [];
+      state.enemyShips = [];
+      state.myShots = {};
+      state.enemyShots = {};
+      state.enemySunkCount = 0;
+      state.myReady = false;
+      state.enemyReady = state.mode === 'solo';
+      state.started = false;
+      state.myTurn = false;
+      state.isAnimating = false;
+      state.cpuTargets = [];
+      state.shotCount = 0;
+      state.hitCount = 0;
+      state.selectedShipId = 'carrier';
+      if (state.mode === 'solo') {
+        state.enemyShips = createRandomFleet();
+      }
+      document.getElementById('btn-ready-fleet').disabled = true;
+      document.getElementById('btn-ready-fleet').textContent = '¡Flota Lista para el Combate!';
+      if (showSetup) {
+        showScreen('screen-setup');
+        renderShipSelector();
+        renderSetupBoard();
+        updateReadyStatus();
+      }
+    }
+
+    function createRandomFleet() {
+      const fleet = [];
+      for (const config of SHIPS_CONFIG) {
+        let placed = false, attempts = 0;
+        while (!placed && attempts++ < 1000) {
+          const orientation = Math.random() < 0.5 ? 'H' : 'V';
+          const x = Math.floor(Math.random() * 10), y = Math.floor(Math.random() * 10);
+          const cells = cellsForShip(COLS[x] + (y + 1), config.size, orientation);
+          if (cells && !cells.some(c => fleet.some(s => s.cells.includes(c)))) {
+            fleet.push({ ...config, cells, hits: [], sunk: false });
+            placed = true;
+          }
+        }
+      }
+      return fleet;
+    }
+
+    /* ==================== INICIALIZACIÓN Y SEGURIDAD ==================== */
+    state.started = false;
+    state.shotCount = 0;
+    state.hitCount = 0;
+
+    // La flota de la computadora se prepara al iniciar el modo práctica.
+    const originalStartSoloMode = startSoloMode;
+    startSoloMode = function() {
+      originalStartSoloMode();
+      state.enemyShips = createRandomFleet();
+    };
+
+    document.getElementById('coord-input').addEventListener('input', event => {
+      event.target.value = event.target.value.toUpperCase().replace(/[^A-J0-9]/g, '').slice(0, 3);
+    });
+    document.getElementById('join-code-input').addEventListener('input', event => {
+      event.target.value = event.target.value.toUpperCase().replace(/[^A-HJ-NP-Z2-9]/g, '').slice(0, 4);
+    });
+    // El disparo se activa tanto con clic como con Enter.
+    // El bloqueo evita que el clic del botón y el submit del formulario disparen dos veces.
+    let fireDispatchLock = false;
+    const dispatchFire = event => {
+      if (event) event.preventDefault();
+      if (fireDispatchLock) return;
+      fireDispatchLock = true;
+      try { handleFireSubmit(event); }
+      finally { window.setTimeout(() => { fireDispatchLock = false; }, 100); }
+    };
+    document.getElementById('btn-fire').addEventListener('click', dispatchFire);
+    document.getElementById('fire-form').addEventListener('submit', dispatchFire);
+    document.getElementById('coord-input').addEventListener('keydown', event => {
+      if (event.key === 'Enter') dispatchFire(event);
+    });
+    window.addEventListener('keydown', event => {
+      if (event.key.toLowerCase() === 'r' && !document.getElementById('screen-setup').classList.contains('hidden')) {
+        toggleOrientation();
+      }
+      if (event.key === 'Enter' && !document.getElementById('screen-battle').classList.contains('hidden')) {
+        // El formulario gestiona el envío de coordenadas.
+      }
+    });
+
+    // Preparar la interfaz inicial.
+    document.getElementById('orientation-label').textContent = 'Horizontal';
+
+  </script>
+</body>
+</html>
